@@ -6,6 +6,7 @@ body=actual[actual.index("static int stream ="):actual.index("void terminal_stop
 pre=r'''
 #define _DEFAULT_SOURCE
 #include <arpa/inet.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -79,7 +80,14 @@ int main(void){
  test_peer=inet_addr("192.168.3.5");assert(handle(&q)==ESP_FAIL);test_peer=inet_addr("192.168.3.4");
  assert(handle(&q)==ESP_OK);assert(recv(t,b,sizeof(wire),MSG_WAITALL)==sizeof(wire) && !memcmp(b,wire,sizeof(wire)));
  assert(send(t,wire,sizeof(wire),0)==sizeof(wire));q.uri="/rx";q.content_len=0;
- assert(handle(&q)==ESP_OK && reply_len==sizeof(wire) && !memcmp(reply,wire,sizeof(wire)));
+ // The HTTP endpoint polls with MSG_DONTWAIT; a successful send does not
+ // imply that the loopback receiver already has all bytes (notably on Darwin).
+ size_t received=0;
+ while(received<sizeof(wire)){
+   struct pollfd ready={.fd=stream,.events=POLLIN};assert(poll(&ready,1,3000)==1);
+   assert(handle(&q)==ESP_OK && reply_len>0 && reply_len<=sizeof(wire)-received);
+   assert(!memcmp(reply,wire+received,reply_len));received+=reply_len;
+ }
  q.uri="/tx";q.content_len=2049;assert(handle(&q)==ESP_FAIL && strstr(code,"413"));q.content_len=0;
  now=16000000;expire(NULL);assert(stream==-1&&recv(t,b,1,0)==0);close(t);
  q.uri="/rx";assert(handle(&q)==ESP_FAIL && strstr(code,"403"));

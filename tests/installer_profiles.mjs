@@ -6,6 +6,8 @@ import vm from "node:vm";
 
 const site = process.argv[2] || "public";
 const html = readFileSync(path.join(site, "index.html"), "utf8");
+assert.match(html, /href="\.\/uart-console" download="uart-console"/);
+assert.deepEqual(readFileSync(path.join(site, "uart-console")), readFileSync(new URL("../tools/uart-console", import.meta.url)));
 const options = Array.from(html.matchAll(/<option value="([a-z0-9-]+)">/g), m => ({value: m[1]}));
 const expected = ["native", "uart0", "t-qt-pro-n4r2"];
 assert.deepEqual(options.map(x => x.value), expected);

@@ -48,13 +48,39 @@ Hardware references: [LilyGO N4R2 pinout](https://github.com/Xinyuan-LilyGO/T-QT
    IPv4, not a hostname. iOS Safari can use this LAN terminal, but not the USB
    installer. ESP Web Tools' USB logs are the ESP itself, not the target UART.
 
-### From macOS Terminal
+### Interactive serial terminal on macOS (Terminal.app / iTerm2)
+
+**No reflash, browser, Homebrew, or Python required.** Close any browser console
+session, then use the bridge's **LAN IP** (example below; substitute yours).
+Download the [UART terminal helper](https://raw.githubusercontent.com/zalatnaicsongor/esphome-uart-console/main/tools/uart-console)
+once, then start a session:
 
 ```sh
-nc 192.168.1.42 3333
-# Immediate keystrokes, including Ctrl+C, with Ctrl+] to exit:
-socat STDIO,raw,echo=0,escape=0x1d TCP:192.168.1.42:3333
+curl -fLo uart-console https://raw.githubusercontent.com/zalatnaicsongor/esphome-uart-console/main/tools/uart-console
+sh ./uart-console 192.168.1.42
 ```
+
+If you cloned this repo, just run `./tools/uart-console 192.168.1.42`.
+Port **3333** is the default; optionally pass a different port after the host.
+The helper uses macOS's built-in `stty` and `nc`. It sets your terminal to raw
+mode, disables local echo and restores it when you leave. **Ctrl+C** goes to
+the UART target. **Ctrl+]** disconnects locally. Enter transmits a single CR;
+arrows and other escape sequences pass through unchanged. The Mac renders
+ANSI colors, cursor movement and full-screen output **if the target emits
+them**. The bridge doesn't invent colors. There is no SSH or Telnet negotiation
+of terminal type or window size. If needed, set `TERM` and `stty rows … cols …`
+in the *remote* shell to match your local emulator (not all targets support this).
+
+**If you already have socat**, the standard one-liner is equivalent for
+interactive use:
+
+```sh
+socat STDIO,rawer,escape=0x1d TCP4:192.168.1.42:3333,nodelay
+```
+
+Plain `nc 192.168.1.42 3333` is useful for pipes, but a normal interactive TTY
+buffers keystrokes until Enter and intercepts Ctrl+C. Don't use a Telnet
+client on this raw port: its negotiation bytes can reach your serial target.
 
 The default is **115200 baud, 8N1**. Raw TCP preserves bytes in an active
 session; Telnet option negotiation is not supported. The browser is a UTF-8
@@ -128,10 +154,14 @@ localhost. The static installer never relays the target console through GitHub.
 ```sh
 python3 tools/embed.py --check
 python3 tests/host_terminal.py .
+python3 tests/native_terminal.py
 node --check site/terminal.js
 ```
 
-The host test exercises the actual HTTP request handler with simulated IDF
+The native terminal test runs the real helper in a pseudoterminal against a
+loopback TCP peer and checks immediate keys, ANSI and 8-bit bytes, control
+keys, local echo, both disconnect paths and terminal restoration.
+The HTTP host test exercises the actual HTTP request handler with simulated IDF
 requests and real localhost TCP, including binary round-trip, busy/ownership
 checks, session expiry, and request-origin validation. Native UART and raw TCP
 are implemented upstream in ESPHome. For a hardware smoke test, disconnect

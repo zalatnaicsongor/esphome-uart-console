@@ -38,7 +38,9 @@ def build(images, out, version, revision, archive=None):
     out.mkdir(parents=True,exist_ok=False)
     shutil.copyfile(ROOT/"site/install.html", out/"index.html")
     vendor(out/"vendor",archive)
-    sums=[]
+    client = out/"uart-console"
+    shutil.copyfile(ROOT/"tools/uart-console", client)
+    sums=[f"{hashlib.sha256(client.read_bytes()).hexdigest()}  uart-console"]
     for mode in MODES:
         data=(images/(mode+".bin")).read_bytes();validate_factory(data)
         folder=out/mode;folder.mkdir()

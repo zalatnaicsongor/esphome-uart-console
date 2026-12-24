@@ -16,6 +16,7 @@ jobs:
       - run: |
           python3 tools/embed.py --check
           python3 tests/host_terminal.py .
+          python3 tests/native_terminal.py
           node --check site/terminal.js
   firmware:
     needs: test

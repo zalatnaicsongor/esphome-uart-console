@@ -1,0 +1,39 @@
+#!/bin/sh
+# Interactive raw-TCP UART client. Uses only sh, stty and nc (stock macOS).
+set -eu
+
+usage() { printf 'Usage: %s HOST [PORT]  (default 3333; Ctrl+] disconnects)\n' "${0##*/}"; }
+case ${1:-} in -h|--help) usage; exit 0;; esac
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
+case "$1" in -*|''|*[!0-9A-Za-z._-]*) echo 'Expected an IPv4 address or hostname.' >&2; exit 2;; esac
+port=${2-3333}
+case "$port" in ''|*[!0-9]*|??????*) echo 'Invalid TCP port.' >&2; exit 2;; esac
+if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then echo 'Invalid TCP port.' >&2; exit 2; fi
+if ! [ -t 0 ] || ! [ -t 1 ]; then echo 'Run in an interactive terminal; use nc for pipes.' >&2; exit 2; fi
+command -v nc >/dev/null || { echo 'Install BSD/OpenBSD netcat (nc) first.' >&2; exit 1; }
+
+saved=$(stty -g)
+client=''
+cleanup() {
+  stty "$saved" || :
+  if [ -n "$client" ]; then kill "$client" 2>/dev/null || :; wait "$client" 2>/dev/null || :; fi
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 0' INT
+trap 'exit 143' TERM
+printf 'Connecting to %s:%s. Ctrl+] disconnects; Ctrl+C goes to the target.\n' "$1" "$port" >&2
+# Raw except for VINTR, which lets the kernel stop the foreground process group
+# on Ctrl+]. Disable all other signal characters so they reach the UART.
+# Linux and BSD stty accept "undef" for the disabled character.
+case $(uname -s) in
+  Darwin|FreeBSD) stty raw -echo -iexten -ixon -ixoff isig intr '^]' quit undef susp undef dsusp undef status undef ;;
+  *)              stty raw -echo -iexten -ixon -ixoff isig intr '^]' quit undef susp undef ;;
+esac
+exec 3<&0
+nc "$1" "$port" <&3 3<&- &
+client=$!
+result=0
+wait "$client" || result=$?
+client=''
+exit "$result"
