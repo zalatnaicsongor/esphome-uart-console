@@ -25,8 +25,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: native, logger: USB_SERIAL_JTAG }
-          - { name: uart0, logger: UART0 }
+          - { name: native, logger: USB_SERIAL_JTAG, config: uart-console.yaml }
+          - { name: uart0, logger: UART0, config: uart-console.yaml }
+          - { name: t-qt-pro-n4r2, logger: USB_SERIAL_JTAG, config: t-qt-pro-n4r2.yaml }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,10 +39,11 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - name: Compile
         env:
+          CONFIG: ${{ matrix.config }}
           LOGGER: ${{ matrix.logger }}
           PROFILE: ${{ matrix.name }}
         run: |
-          esphome -s usb_console "$LOGGER" -s build_version "2.0.${GITHUB_RUN_NUMBER}" compile uart-console.yaml
+          esphome -s usb_console "$LOGGER" -s build_version "2.0.${GITHUB_RUN_NUMBER}" compile "$CONFIG"
           mkdir images
           cp .esphome/build/uart-console/build/firmware.factory.bin "images/$PROFILE.bin"
       - uses: actions/upload-artifact@v4
@@ -65,6 +67,7 @@ jobs:
       - run: |
           python3 tools/make_site.py images public --version "2.0.${GITHUB_RUN_NUMBER}" --commit "$GITHUB_SHA"
           (cd public && sha256sum --check SHA256SUMS)
+          node tests/installer_profiles.mjs public
       - uses: actions/upload-artifact@v4
         with:
           name: usb-installer-site

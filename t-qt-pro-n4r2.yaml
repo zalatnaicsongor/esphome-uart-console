@@ -1,0 +1,22 @@
+# LilyGO T-QT Pro S3FN4R2, side header P2. Not the N8 model.
+# Shares the UART, TCP server, LAN terminal and USB Improv configuration.
+packages:
+  console: !include uart-console.yaml
+
+# Separate the target from native USB D-/D+ (GPIO19/20) and ROM UART0.
+substitutions:
+  usb_console: USB_SERIAL_JTAG
+  target_tx_pin: GPIO17  # P2 pin 5 -> target RX
+  target_rx_pin: GPIO18  # P2 pin 6 <- target TX
+
+esp32:
+  board: !remove
+  variant: ESP32S3
+  flash_size: 4MB
+  flash_mode: qio
+  flash_frequency: 80MHz
+
+psram:
+  mode: quad
+  speed: 80MHz
+  ignore_not_found: false

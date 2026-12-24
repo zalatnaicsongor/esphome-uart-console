@@ -1,6 +1,8 @@
 substitutions:
   build_version: "2.0.0"
   usb_console: USB_SERIAL_JTAG
+  target_tx_pin: GPIO17
+  target_rx_pin: GPIO18
   target_baud: "115200"
   tcp_port: "3333"
 
@@ -39,8 +41,8 @@ improv_serial:
 
 uart:
   id: target_uart
-  tx_pin: GPIO17
-  rx_pin: GPIO18
+  tx_pin: ${target_tx_pin}
+  rx_pin: ${target_rx_pin}
   baud_rate: ${target_baud}
   data_bits: 8
   parity: NONE

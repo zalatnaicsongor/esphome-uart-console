@@ -10,6 +10,22 @@ it is an ordinary TCP client of the same server. No Home Assistant needed.
 **[Install and configure over USB](https://zalatnaicsongor.github.io/esphome-uart-console/)**
 · [Builds and downloadable artifacts](https://github.com/zalatnaicsongor/esphome-uart-console/actions/workflows/build.yml)
 
+## LilyGO T-QT Pro S3FN4R2
+
+**[Install the T-QT Pro firmware over USB-C](https://zalatnaicsongor.github.io/esphome-uart-console/?profile=t-qt-pro-n4r2)**. Select the **S3FN4R2 (4 MB flash, 2 MB quad PSRAM)**, not the N8 variant. Flash the board and provision Wi-Fi over its native USB-C port. Disconnect the target while flashing. If the Mac does not see a serial port, hold the **left BOOT/IO0** button while plugging in USB, then release. After flashing, reset normally.
+
+With the **display facing you and USB-C down**, use the **right side header P2**:
+
+| Board connection | Connect to target |
+| --- | --- |
+| P2 pin 5, **17** (TX) | RX |
+| P2 pin 6, **18** (RX) | TX |
+| P2 pin 2, **GND** | GND |
+
+Use **3.3 V logic** and independently power the target. Leave 5 V and 3V3 disconnected. This mapping keeps USB D−/D+ (GPIO19/20), the display, buttons and on-package memory free. The display is not initialized. The rear four-pin plug is **not** this profile's default target port: its signals are UART0 (GPIO43 TX / GPIO44 RX), and the ROM can emit boot text on GPIO43 before ESPHome starts. For a target that tolerates this, you may set `target_tx_pin: GPIO43` and `target_rx_pin: GPIO44` in a custom build; keep the logger on `USB_SERIAL_JTAG` and do not connect the plug's power rail.
+
+Hardware references: [LilyGO N4R2 pinout](https://github.com/Xinyuan-LilyGO/T-QT/blob/main/image/pinmap_en.jpg), [Pro schematic, P2 / U4 / CNC1](https://github.com/Xinyuan-LilyGO/T-QT/blob/main/schematic/T-QT-Pro.pdf), [LilyGO board variants](https://github.com/Xinyuan-LilyGO/T-QT#readme).
+
 ## First use
 
 1. Use a standard ESP32-S3 development board with **≥4 MiB** SPI flash. No
@@ -78,7 +94,8 @@ grace or autobaud is implemented.
 ```sh
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-esphome compile uart-console.yaml                 # native USB
+esphome compile t-qt-pro-n4r2.yaml                 # LilyGO T-QT Pro FN4R2
+esphome compile uart-console.yaml                 # generic native USB
 esphome -s usb_console UART0 compile uart-console.yaml
 esphome -s target_baud 57600 compile uart-console.yaml
 # Local installation (choose the correct USB connector):
@@ -94,10 +111,10 @@ consumers. The target uses different pins from the provisioning console.
 ### CI and installer
 
 Push to `main`, open a PR or manually run **Build ESP32-S3 console and
-installer**. It tests the browser adapter then compiles native USB and
-UART0 USB bridge profiles. Each firmware artifact contains one merged
+installer**. It tests the browser adapter then compiles the generic native USB,
+generic UART0 USB bridge and LilyGO T-QT Pro N4R2 profiles. Each firmware artifact contains one merged
 factory image, flashed at address 0. The portable **usb-installer-site**
-artifact includes both, manifests, verified checksums, build revision and the
+artifact includes all three images, manifests, verified checksums, build revision and the
 self-hosted ESP Web Tools 10.5.2 distribution. Artifacts expire after 14 days.
 
 For the public installer, set **Settings → Pages → Build and deployment →
