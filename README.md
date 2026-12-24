@@ -62,7 +62,7 @@ sh ./uart-console 192.168.1.42
 
 If you cloned this repo, just run `./tools/uart-console 192.168.1.42`.
 Port **3333** is the default; optionally pass a different port after the host.
-The helper uses macOS's built-in `stty` and `nc`. It sets your terminal to raw
+The helper uses only macOS's built-in Bash, `stty` and `cat`. It sets your terminal to raw
 mode, disables local echo and restores it when you leave. **Ctrl+C** goes to
 the UART target. **Ctrl+]** disconnects locally. Enter transmits a single CR;
 arrows and other escape sequences pass through unchanged. The Mac renders

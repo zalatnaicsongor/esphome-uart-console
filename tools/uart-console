@@ -1,5 +1,6 @@
-#!/bin/sh
-# Interactive raw-TCP UART client. Uses only sh, stty and nc (stock macOS).
+#!/bin/bash
+# Stock macOS /bin/bash includes /dev/tcp. Also support "sh ./uart-console".
+[ -n "${BASH_VERSION:-}" ] || exec /bin/bash "$0" "$@"
 set -eu
 
 usage() { printf 'Usage: %s HOST [PORT]  (default 3333; Ctrl+] disconnects)\n' "${0##*/}"; }
@@ -10,19 +11,23 @@ port=${2-3333}
 case "$port" in ''|*[!0-9]*|??????*) echo 'Invalid TCP port.' >&2; exit 2;; esac
 if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then echo 'Invalid TCP port.' >&2; exit 2; fi
 if ! [ -t 0 ] || ! [ -t 1 ]; then echo 'Run in an interactive terminal; use nc for pipes.' >&2; exit 2; fi
-command -v nc >/dev/null || { echo 'Install BSD/OpenBSD netcat (nc) first.' >&2; exit 1; }
+
 
 saved=$(stty -g)
-client=''
+rx=''
+tx=''
 cleanup() {
   stty "$saved" || :
-  if [ -n "$client" ]; then kill "$client" 2>/dev/null || :; wait "$client" 2>/dev/null || :; fi
+  for p in "$rx" "$tx"; do
+    if [ -n "$p" ]; then kill "$p" 2>/dev/null || :; wait "$p" 2>/dev/null || :; fi
+  done
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 0' INT
 trap 'exit 143' TERM
 printf 'Connecting to %s:%s. Ctrl+] disconnects; Ctrl+C goes to the target.\n' "$1" "$port" >&2
+exec 4<>"/dev/tcp/$1/$port"
 # Raw except for VINTR, which lets the kernel stop the foreground process group
 # on Ctrl+]. Disable all other signal characters so they reach the UART.
 # Linux and BSD stty accept "undef" for the disabled character.
@@ -30,10 +35,14 @@ case $(uname -s) in
   Darwin|FreeBSD) stty raw -echo -iexten -ixon -ixoff isig intr '^]' quit undef susp undef dsusp undef status undef ;;
   *)              stty raw -echo -iexten -ixon -ixoff isig intr '^]' quit undef susp undef ;;
 esac
+# Track two independent pumps: remote EOF must end the session even if
+# the user has not pressed another key (netcat variants disagree on this).
 exec 3<&0
-nc "$1" "$port" <&3 3<&- &
-client=$!
+cat <&4 3<&- 4>&- &
+rx=$!
+cat <&3 >&4 3<&- 4>&- &
+tx=$!
 result=0
-wait "$client" || result=$?
-client=''
+wait "$rx" || result=$?
+rx=''
 exit "$result"

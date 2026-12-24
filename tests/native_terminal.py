@@ -41,7 +41,7 @@ def session(mode):
             try:
                 os.chdir(tmp)
                 os.execl("/bin/sh", "sh", "-c",
-                         'set -m; stty -g > before; "$1" 127.0.0.1 "$2"; n=$?; '
+                         'set -m; stty -g > before; sh "$1" 127.0.0.1 "$2"; n=$?; '
                          'stty -g > after; exit "$n"', "test", str(CLIENT), port)
             finally:
                 os._exit(127)
