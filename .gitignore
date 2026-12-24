@@ -1,0 +1,9 @@
+.esphome/
+.secrets/
+secrets.yaml
+*.bin
+*.elf
+__pycache__/
+.venv/
+dist/
+node_modules/

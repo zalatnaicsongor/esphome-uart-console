@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>UART console</title>
+<style>body{color:#e4ecea;background:#13201f;font:16px system-ui;max-width:60rem;margin:auto;padding:1.2rem}h1{font-size:1.5rem}button,select,input{font:inherit;padding:.45rem;margin:.2rem}pre{height:48vh;overflow:auto;background:#081311;color:#b9eed1;padding:1rem;white-space:pre-wrap;overflow-wrap:anywhere}input{width:min(28em,70%)}small{color:#b4c6c1}</style>
+<h1>UART console</h1><p>One session, shared with raw TCP. Connecting alone does not transmit a byte.</p>
+<button id="connect">Connect</button><button id="close" disabled>Disconnect</button><span id="state" role="status">Idle</span>
+<small id="baud"></small>
+<pre id="output" aria-label="Serial output"></pre>
+<form id="line"><input id="input" aria-label="Line to send" autocomplete="off" disabled><select id="ending" aria-label="Line ending"><option>CR</option><option>LF</option><option>CRLF</option><option>None</option></select><button id="send" disabled>Send</button></form>
+<button id="interrupt" disabled>Send Ctrl+C</button><button id="clear">Clear display</button>
+<p><small>UTF-8 line console; terminal escape sequences are not executed. For binary transfers or a full-screen TTY use nc or socat. Trusted LAN only.</small></p><script src="/app.js"></script></html>
