@@ -1,7 +1,8 @@
 substitutions:
-  build_version: "1.0.0"
+  build_version: "2.0.0"
   usb_console: USB_SERIAL_JTAG
-  detect_baud: "true"
+  target_baud: "115200"
+  tcp_port: "3333"
 
 esphome:
   name: uart-console
@@ -17,11 +18,12 @@ esp32:
     type: esp-idf
     version: 6.1.1
 
+# Only the LAN browser adapter is custom. ESPHome owns both UART and TCP.
 external_components:
   - source:
       type: local
       path: components
-    components: [uart_console]
+    components: [uart_web_terminal]
 
 logger:
   hardware_uart: ${usb_console}
@@ -35,9 +37,36 @@ wifi:
 improv_serial:
   next_url: "http://{{ip_address}}/"
 
-uart_console:
+uart:
+  id: target_uart
   tx_pin: GPIO17
   rx_pin: GPIO18
-  baud_rate: 115200
-  autobaud: ${detect_baud}
-  tcp_port: 3333
+  baud_rate: ${target_baud}
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+  rx_buffer_size: 8192
+
+uart_tcp:
+  id: bridge
+  uart_id: target_uart
+  role: server
+  port: ${tcp_port}
+  allowed_ips:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+
+binary_sensor:
+  - platform: uart_tcp
+    uart_tcp_id: bridge
+    connected:
+      id: bridge_connected
+      internal: true
+      on_state:
+        then:
+          - lambda: terminal_set_busy(x);
+
+uart_web_terminal:
+  tcp_port: ${tcp_port}
+  baud_rate: ${target_baud}

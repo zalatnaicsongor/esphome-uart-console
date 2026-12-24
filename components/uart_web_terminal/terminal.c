@@ -1,15 +1,17 @@
 /* A local HTTP page is a client of the *same* raw socket as nc, not a second
  * UART driver. Web requests never choose a target address, port or path. */
 #include "esphome/core/defines.h"
-#include "relay.h"
+#include "terminal.h"
 #include "terminal_page.h"
 #include "esp_http_server.h"
 #include "esp_netif.h"
+#include "esp_wifi.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -17,6 +19,25 @@
 static httpd_handle_t http;
 static struct ifreq iface;
 static uint32_t bound_ip;
+
+// Native uart_tcp's connection sensor is written on the ESPHome loop, read by HTTP.
+static atomic_bool bridge_busy;
+void terminal_set_busy(bool busy) { atomic_store(&bridge_busy,busy); }
+
+static bool private_address(uint32_t addr) {
+    uint32_t v=ntohl(addr);
+    return (v >> 24)==10 || (v >> 20)==0xac1 || (v >> 16)==0xc0a8;
+}
+static uint32_t station_ip(uint32_t *mask) {
+    *mask=0;
+    esp_netif_t *ni=esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    wifi_ap_record_t ap;
+    esp_netif_ip_info_t info;
+    if (!ni || esp_wifi_sta_get_ap_info(&ap)!=ESP_OK ||
+        esp_netif_get_ip_info(ni,&info)!=ESP_OK || !private_address(info.ip.addr)) return 0;
+    *mask=info.netmask.addr;
+    return *mask ? info.ip.addr : 0;
+}
 // The HTTP server task owns all of the following while http is running.
 static int stream = -1;
 static int64_t last;
@@ -36,7 +57,7 @@ static bool get_addrs(int fd, uint32_t *peer, uint32_t *local) {
     if (getpeername(fd,(struct sockaddr *)&p,&len) || p.sin_family != AF_INET) return false;
     len = sizeof(l);
     if (getsockname(fd,(struct sockaddr *)&l,&len) || l.sin_family != AF_INET) return false;
-    uint32_t mask, ip = relay_private_ip(&mask);
+    uint32_t mask, ip = station_ip(&mask);
     uint32_t v = ntohl(p.sin_addr.s_addr);
     if (!ip || ip != l.sin_addr.s_addr || ((p.sin_addr.s_addr ^ ip) & mask) ||
         !((v >> 24) == 10 || (v >> 20) == 0xac1 || (v >> 16) == 0xc0a8)) return false;
@@ -73,9 +94,8 @@ static esp_err_t handle(httpd_req_t *r) {
     if (!admit_http(r,&p,&ip)) return error(r,"403 Forbidden","Use the bridge's own private IPv4 address.");
     if (r->method == HTTP_GET) {
         if (!strcmp(r->uri,"/status")) {
-            uint32_t baud; bool scanning; char json[64];
-            relay_read_status(&baud,&scanning);
-            snprintf(json,sizeof(json),"{\"baud\":%lu,\"scanning\":%s}",(unsigned long)baud,scanning ? "true":"false");
+            char json[48];
+            snprintf(json,sizeof(json),"{\"baud\":%lu}",(unsigned long)CONSOLE_BAUD_RATE);
             httpd_resp_set_type(r,"application/json"); return httpd_resp_sendstr(r,json);
         }
         const bool js = !strcmp(r->uri,"/app.js");
@@ -85,10 +105,10 @@ static esp_err_t handle(httpd_req_t *r) {
     expire(NULL);
     if (!strcmp(r->uri,"/open")) {
         if (r->content_len) return error(r,"400 Bad Request","Unexpected body.");
-        if (stream >= 0) return error(r,"409 Conflict","Another browser session is active.");
+        if (stream >= 0 || atomic_load(&bridge_busy)) return error(r,"409 Conflict","The UART already has an active session.");
         int fd = socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
         if (fd < 0) return error(r,"503 Service Unavailable","No socket.");
-        struct sockaddr_in a = {.sin_family=AF_INET,.sin_port=htons(CONFIG_RELAY_PORT),.sin_addr.s_addr=ip};
+        struct sockaddr_in a = {.sin_family=AF_INET,.sin_port=htons(CONSOLE_TCP_PORT),.sin_addr.s_addr=ip};
         struct timeval tv = {.tv_sec=1};
         if (setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv)) || connect(fd,(struct sockaddr *)&a,sizeof(a))) {
             close(fd); return error(r,"503 Service Unavailable","Bridge is not listening yet.");
@@ -134,7 +154,7 @@ void terminal_stop(void) {
     release(); bound_ip=0;
 }
 void terminal_tick(void) {
-    uint32_t mask,ip=relay_private_ip(&mask);
+    uint32_t mask,ip=station_ip(&mask);
     if (ip != bound_ip) terminal_stop();
     if (!ip) return;
     if (http) { (void)httpd_queue_work(http,expire,NULL); return; }

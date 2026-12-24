@@ -45,5 +45,5 @@ $("line").onsubmit=async e=>{e.preventDefault();const inp=$("input"),original=in
 $("interrupt").onclick=()=>send(Uint8Array.of(3));
 $("clear").onclick=()=>{$("output").textContent="";};
 
-async function refreshRate(){try {const s=await(await fetch("/status",{cache:"no-store"})).json();$("baud").textContent=(s.scanning?"Searching: ":"UART: ")+s.baud+" baud";}catch{}}
+async function refreshRate(){try {const s=await(await fetch("/status",{cache:"no-store"})).json();$("baud").textContent="UART: "+s.baud+" baud";}catch{}}
 refreshRate();setInterval(refreshRate,2500);

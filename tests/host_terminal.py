@@ -1,7 +1,7 @@
 """Run the real HTTP session handler over a real test_local TCP stream with a mock IDF HTTP request."""
 import pathlib, subprocess, sys, tempfile
 p=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else ".").resolve()
-actual=(p/"components/uart_console/terminal.c").read_text()
+actual=(p/"components/uart_web_terminal/terminal.c").read_text()
 body=actual[actual.index("static int stream ="):actual.index("void terminal_stop(")]
 pre=r'''
 #define _DEFAULT_SOURCE
@@ -12,6 +12,7 @@ pre=r'''
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,7 +20,9 @@ pre=r'''
 #define ESP_FAIL -1
 #define HTTP_GET 0
 #define HTTP_POST 1
-#define CONFIG_RELAY_PORT 3333
+#define CONSOLE_TCP_PORT 3333
+#define CONSOLE_BAUD_RATE 115200
+static atomic_bool bridge_busy;
 typedef int esp_err_t, httpd_handle_t;
 typedef struct {int method;const char *uri,*host,*origin,*custom,*key;size_t content_len,off;unsigned char data[2048];}httpd_req_t;
 static uint32_t test_local,test_peer,mask;
@@ -27,8 +30,7 @@ static struct sockaddr_in listener;
 static char code[40], reply[4096];static size_t reply_len;
 static int64_t now;
 static const char *terminal_js="js", *terminal_html="html";
-static uint32_t relay_private_ip(uint32_t *m){*m=mask;return test_local;}
-static void relay_read_status(uint32_t *b,bool *s){*b=115200;*s=true;}
+static uint32_t station_ip(uint32_t *m){*m=mask;return test_local;}
 static int64_t esp_timer_get_time(void){return now;}
 static void esp_fill_random(void *p,size_t n){memset(p,0xb5,n);}
 static int httpd_req_to_sockfd(httpd_req_t *r){(void)r;return 12;}
@@ -67,6 +69,7 @@ int main(void){
  q.origin="http://192.168.3.2:81";assert(handle(&q)==ESP_FAIL && stream==-1);q.origin="http://192.168.3.2";
  q.custom=NULL;assert(handle(&q)==ESP_FAIL && stream==-1);q.custom="1";
  test_peer=inet_addr("192.168.4.4");assert(allow_peer(0,12)==ESP_FAIL);test_peer=inet_addr("192.168.3.4");
+ atomic_store(&bridge_busy,true);assert(handle(&q)==ESP_FAIL && strstr(code,"409"));atomic_store(&bridge_busy,false);
  assert(handle(&q)==ESP_OK && strlen(reply)==32);char key[33];strcpy(key,reply);q.key=key;
  int t=accept(l,NULL,NULL);assert(t>=0);assert(handle(&q)==ESP_FAIL && strstr(code,"409"));
  char b[16];assert(recv(t,b,1,MSG_DONTWAIT)<0 && errno==EAGAIN); // opening never writes to UART

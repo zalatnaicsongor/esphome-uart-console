@@ -1,66 +1,127 @@
 # ESPHome UART Console · ESP32-S3
 
-A single-client, binary-safe **UART1 ↔ TCP** bridge with an on-board browser line terminal. The firmware runs ESPHome **2026.12.2** on ESP-IDF **6.1.1**. No Home Assistant, local build, Wi-Fi secret in the repo, or serial proxy is required.
+A native ESPHome **UART ↔ TCP** bridge with an on-board browser line terminal.
+ESPHome **2026.12.2**, ESP-IDF **6.1.1**. The official
+[`uart`](https://esphome.io/components/uart/) and
+[`uart_tcp`](https://esphome.io/components/uart_tcp/) components own the
+serial interface and raw TCP server. Only the local browser adapter is custom;
+it is an ordinary TCP client of the same server. No Home Assistant needed.
 
-**[Install and configure over USB](https://zalatnaicsongor.github.io/esphome-uart-console/)** · [Builds and downloadable artifacts](https://github.com/zalatnaicsongor/esphome-uart-console/actions/workflows/build.yml)
+**[Install and configure over USB](https://zalatnaicsongor.github.io/esphome-uart-console/)**
+· [Builds and downloadable artifacts](https://github.com/zalatnaicsongor/esphome-uart-console/actions/workflows/build.yml)
 
 ## First use
 
-1. Use a standard ESP32-S3 development board with **≥4 MiB** SPI flash. No PSRAM required. Unplug the external UART target for the first flash. These generic images are not intended for devices with flash encryption, secure boot, or an unusual flash layout.
-2. Connect a data-capable USB cable to a Mac. Open the installer in **desktop Chrome or Edge**. Choose **Native USB / Serial-JTAG** for the S3 USB connector, or **USB-UART / UART0** for a CP210x/CH34x bridge. Flashing through one connector does not guarantee Improv will work there if you chose the other profile. Close other serial monitors. If needed, hold BOOT, tap RESET and release BOOT; after flashing tap RESET without BOOT and reselect the port if it re-enumerates.
-3. Pick auto or fixed baud, click **Connect via USB → Install**, then **Configure Wi-Fi**. Choose a trusted 2.4 GHz WPA2/WPA3 network. The browser sends the credentials to the ESP over USB (Improv Serial); they persist on the device. No setup AP or open OTA update endpoint. Reconnect in the installer to change Wi-Fi later. Migration from the original standalone IDF build changes the flash layout and **does not import its relaycfg partition**. Back up first and use a full erase when migrating; never assume old credentials were erased by an app-only update.
-4. Wire **S3 GPIO17 (TX) → target RX**, **target TX → S3 GPIO18 (RX)**, and **GND ↔ GND**. These are **3.3 V TTL**, not ±RS-232, RS-485, or 5 V; adapt voltage/interface as appropriate. Do not join the boards’ power rails. No DTR, BREAK or reset signaling.
-5. Choose **Visit Device** after provisioning or find the assigned IPv4 address in DHCP. Open **http://BRIDGE_IP/** and click **Connect** (the numeric address matters). The on-board page shows its current baud and accepts lines, selectable CR/LF/CRLF or no ending, and Ctrl+C. iOS Safari can use this **local terminal**, but not the USB installer. ESP Web Tools’ USB “Logs & Console” is for the ESP itself, **not** the attached target UART.
+1. Use a standard ESP32-S3 development board with **≥4 MiB** SPI flash. No
+   PSRAM required. Unplug the external UART target for the first flash.
+   These images are not intended for secure-boot or flash-encrypted devices.
+2. On a Mac, open the installer in **desktop Chrome or Edge** with a data
+   cable. Select the connector you are plugged into: **Native USB / Serial-JTAG**
+   or **USB-UART / UART0** (e.g. CP210x/CH34x bridge). If no port appears, hold
+   BOOT, tap RESET and release BOOT; after flashing tap RESET without BOOT.
+3. Click **Connect via USB → Install**, then **Configure Wi-Fi**, selecting a
+   trusted 2.4 GHz WPA2/WPA3 network. Improv Serial sends credentials directly
+   over USB; they persist on the device. Reconnect in the installer to change
+   Wi-Fi later. Back up before flashing and erase when migrating from the
+   original standalone IDF build (its `relaycfg` partition is not imported).
+4. Wire **GPIO17 (TX) → target RX**, **target TX → GPIO18 (RX)**, and
+   **GND ↔ GND**. These pins are **3.3 V TTL**, not ±RS-232, RS-485 or 5 V.
+   Do not join the boards' power rails. No DTR, BREAK or reset signaling.
+5. Choose **Visit Device** after provisioning or obtain the device IP from
+   DHCP. Open **http://BRIDGE_IP/** and click **Connect**. Use the actual numeric
+   IPv4, not a hostname. iOS Safari can use this LAN terminal, but not the USB
+   installer. ESP Web Tools' USB logs are the ESP itself, not the target UART.
 
 ### From macOS Terminal
 
 ```sh
-nc 192.168.1.42 3333          # use the bridge's actual IPv4 address
-# Optional: immediate keys, including Ctrl+C, with Ctrl+] to exit:
+nc 192.168.1.42 3333
+# Immediate keystrokes, including Ctrl+C, with Ctrl+] to exit:
 socat STDIO,raw,echo=0,escape=0x1d TCP:192.168.1.42:3333
 ```
 
-Raw TCP is byte-preserving; do not use a Telnet client that negotiates options or interprets 0xFF. The browser is a UTF-8 **line console**, not a VT100 emulator or binary upload tool. Its explicit Connect consumes the same single UART session as nc. Disconnect one before using the other. An abandoned browser session expires after about 15 seconds without polling. A busy raw client is not evicted. Target data is rendered as text, never HTML.
+The default is **115200 baud, 8N1**. Raw TCP preserves bytes in an active
+session; Telnet option negotiation is not supported. The browser is a UTF-8
+line console, with CR/LF/CRLF or no suffix and Ctrl+C. It is not a full-screen
+VT100 emulator or binary upload tool. It renders target output as text,
+never HTML.
 
-### Auto-baud and buffering
+Native `uart_tcp` serves **one active client**. Disconnect nc before
+connecting the browser, and vice versa. A new raw connection can wait in
+the TCP accept backlog; it is not attached to the existing session. The
+browser checks ESPHome's connected sensor and normally reports a busy
+session immediately, but simultaneous connects may queue. An abandoned
+browser session expires after about 15 seconds without polling. Connecting
+does not send any UART bytes.
 
-The default is UART1, 115200 baud, 8N1 with no hardware flow control. Auto uses the S3 RX pulse detector and the original scanner: roughly one-second windows, no probe bytes, two non-space printable characters with corroborating timing or stronger clean-text evidence. Supports common rates 1200 through 1 Mbaud; very slow rates can saturate the pulse counter and need repeated text. A lone boot banner, arbitrary binary or noise is not reliable. **Your first transmitted byte while searching locks the configured fallback** and is forwarded intact. Opening the browser/connecting nc without sending does not force lock. Once locked the rate persists until reset. Initial bytes at unconfirmed settings may be dropped; use the **fixed 115200** image for binary protocols.
+The upstream bridge discards UART bytes buffered before a new connection.
+It uses paced writes and TCP backpressure; sustained UART data can still
+overflow buffers on a stalled LAN. TCP EOF closes immediately, so keep the
+socket open while expecting a target reply; no special write-half-close
+grace or autobaud is implemented.
 
-The original nonblocking, bounded pump retains short writes in both directions. No pre-session replay. Wi-Fi loss closes the session; reconnect manually. A write-half-close leaves a two-second reply window after physical UART TX drains, with a 30-second stalled-write cap. Flow control is off by default; sustained UART data can still overflow on a stalled LAN. A detected UART frame/parity/FIFO overrun ends the session rather than pretending continuity.
+### Network boundaries
 
-### Network boundary
-
-Both listeners require an RFC1918 station IPv4 and peers on that same subnet. Raw TCP binds the assigned IP; HTTP binds the station interface and checks the actual local/peer address. **Neither port authenticates or encrypts LAN clients**. Any permitted peer can read/write the connected target. Use an isolated, trusted LAN; do not port-forward, proxy to the Internet, or deploy on a shared untrusted WLAN. The web session token prevents tab mixups, not an authorized-LAN attacker. The browser requires the actual numeric local Host, exact same Origin and a custom request header for commands. No cross-origin access. No remote OTA, SSH or Web API is enabled. DHCP should use an actual private subnet, not 100.64/10 or link-local.
+- Native `uart_tcp` listens on port 3333 with an IPv4 source allowlist:
+  10/8, 172.16/12, 192.168/16. **This is not a same-subnet restriction**;
+  routed private networks are allowed. Narrow `allowed_ips` to your own
+  trusted subnet if possible.
+- HTTP port 80 is only for a private station IPv4 and peers on that same
+  subnet. Commands require the numeric local Host, exact same Origin,
+  a custom request header and a short-lived, per-session token.
+- Neither interface authenticates or encrypts authorized LAN clients.
+  Anyone on an allowed LAN can read/write the target; never port-forward
+  or expose this to untrusted networks. No setup AP or open OTA/API endpoint.
 
 ### Build or customize
 
 ```sh
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-esphome compile uart-console.yaml                 # native USB, auto
-esphome -s usb_console UART0 -s detect_baud false compile uart-console.yaml
-# local install (choose the correct USB profile first):
+esphome compile uart-console.yaml                 # native USB
+esphome -s usb_console UART0 compile uart-console.yaml
+esphome -s target_baud 57600 compile uart-console.yaml
+# Local installation (choose the correct USB connector):
 esphome -s usb_console UART0 run uart-console.yaml --device /dev/cu.usbserial-YOURPORT
 ```
 
-The `uart_console` external component owns hardware UART1; do not assign it to a second ESPHome `uart:` bus. ESPHome owns Wi-Fi, NVS, logging, and Improv. Change `tx_pin`, `rx_pin`, `tcp_port`, `baud_rate`, `autobaud`, `parity: none/even/odd`, `stop_bits: 1/2`, and optionally **both** `rts_pin` / `cts_pin` in the YAML. Check the board schematic, flash/PSRAM, strapping and console pins before rewiring. The target UART is independent of the USB/USB-UART provisioning port. Fixed images set `autobaud: false`.
+Change `uart:` pins, parity, data bits, stop bits or RX buffer using standard
+ESPHome configuration. The `target_baud` and `tcp_port` substitutions keep
+the browser's display and connection target in sync with `uart:` and
+`uart_tcp:`. ESPHome assigns the hardware UART and prevents conflicting
+consumers. The target uses different pins from the provisioning console.
 
-### CI and installer hosting
+### CI and installer
 
-Push to `main`, open a PR, or manually run **Build ESP32-S3 console and installer**. Host tests run first; a matrix builds native-auto, native-fixed, uart0-auto and uart0-fixed. Each firmware artifact contains one **merged factory .bin** flashed at address 0. The portable **usb-installer-site** artifact includes all four, one manifest per profile, verified SHA256SUMS, build revision and the self-hosted ESP Web Tools 10.5.2 distribution. No network credentials or private flash dumps. GitHub artifacts expire after 14 days.
+Push to `main`, open a PR or manually run **Build ESP32-S3 console and
+installer**. It tests the browser adapter then compiles native USB and
+UART0 USB bridge profiles. Each firmware artifact contains one merged
+factory image, flashed at address 0. The portable **usb-installer-site**
+artifact includes both, manifests, verified checksums, build revision and the
+self-hosted ESP Web Tools 10.5.2 distribution. Artifacts expire after 14 days.
 
-To publish the installer, set **Settings → Pages → Build and deployment → Source: GitHub Actions**, then run the workflow on main. Deploy needs Pages permissions but the build and downloads do not. If Pages is off, unzip `usb-installer-site` and run `python3 -m http.server 8000 --bind 127.0.0.1` in it; open `http://localhost:8000/` on the Mac. Web Serial needs HTTPS or localhost. This public static site flashes via USB; it never relays the target console through GitHub. All actual target I/O remains on your LAN.
+For the public installer, set **Settings → Pages → Build and deployment →
+Source: GitHub Actions**, then run the workflow on main. If Pages is off,
+unzip the portable installer, run `python3 -m http.server 8000 --bind 127.0.0.1`
+in it and open `http://localhost:8000/` on the Mac. Web Serial needs HTTPS or
+localhost. The static installer never relays the target console through GitHub.
 
-### Verification and loopback
+### Verification
 
 ```sh
 python3 tools/embed.py --check
-python3 tests/host_auto.py .
-python3 tests/host_pump.py components/uart_console/relay.c
-python3 tests/host_tcp.py .
 python3 tests/host_terminal.py .
+node --check site/terminal.js
 ```
 
-Host tests exercise the real scanner and pump with simulated UART hardware, forced short writes, real localhost TCP, and the HTTP session handler with simulated IDF requests. They cannot verify RF, physical USB, polarity, timing or the actual target board. For a hardware smoke test, disconnect the target; short **only the ESP’s GPIO17 to GPIO18**, start in fixed 115200 (or reboot auto), and run `python3 tools/loopback.py BRIDGE_IP`. Remove the jumper when finished. Browser case: repeat the loopback with **Connect → send a line**; it should echo once. Disconnect and verify nc takes over.
+The host test exercises the actual HTTP request handler with simulated IDF
+requests and real localhost TCP, including binary round-trip, busy/ownership
+checks, session expiry, and request-origin validation. Native UART and raw TCP
+are implemented upstream in ESPHome. For a hardware smoke test, disconnect
+your target and short **only GPIO17 to GPIO18**, then run
+`python3 tools/loopback.py BRIDGE_IP`. Remove the jumper when finished.
+Browser: connect, send a line and verify the echo. Disconnect the browser,
+then repeat using nc. RF, USB and physical UART need real hardware to verify.
 
-Sources: [ESPHome Improv Serial](https://esphome.io/components/improv_serial/), [ESP Web Tools](https://esphome.github.io/esp-web-tools/), [ESP-IDF S3 UART](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/peripherals/uart.html).
+See [ESPHome Improv Serial](https://esphome.io/components/improv_serial/)
+and [ESP Web Tools](https://esphome.github.io/esp-web-tools/).

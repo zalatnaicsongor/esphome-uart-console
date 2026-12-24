@@ -15,9 +15,6 @@ jobs:
           persist-credentials: false
       - run: |
           python3 tools/embed.py --check
-          python3 tests/host_pump.py components/uart_console/relay.c
-          python3 tests/host_auto.py .
-          python3 tests/host_tcp.py .
           python3 tests/host_terminal.py .
           node --check site/terminal.js
   firmware:
@@ -28,10 +25,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: native-auto, logger: USB_SERIAL_JTAG, detect: 'true' }
-          - { name: native-fixed, logger: USB_SERIAL_JTAG, detect: 'false' }
-          - { name: uart0-auto, logger: UART0, detect: 'true' }
-          - { name: uart0-fixed, logger: UART0, detect: 'false' }
+          - { name: native, logger: USB_SERIAL_JTAG }
+          - { name: uart0, logger: UART0 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,10 +39,9 @@ jobs:
       - name: Compile
         env:
           LOGGER: ${{ matrix.logger }}
-          DETECT: ${{ matrix.detect }}
           PROFILE: ${{ matrix.name }}
         run: |
-          esphome -s usb_console "$LOGGER" -s detect_baud "$DETECT" -s build_version "1.0.${GITHUB_RUN_NUMBER}" compile uart-console.yaml
+          esphome -s usb_console "$LOGGER" -s build_version "2.0.${GITHUB_RUN_NUMBER}" compile uart-console.yaml
           mkdir images
           cp .esphome/build/uart-console/build/firmware.factory.bin "images/$PROFILE.bin"
       - uses: actions/upload-artifact@v4
@@ -69,7 +63,7 @@ jobs:
           merge-multiple: true
           path: images
       - run: |
-          python3 tools/make_site.py images public --version "1.0.${GITHUB_RUN_NUMBER}" --commit "$GITHUB_SHA"
+          python3 tools/make_site.py images public --version "2.0.${GITHUB_RUN_NUMBER}" --commit "$GITHUB_SHA"
           (cd public && sha256sum --check SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:

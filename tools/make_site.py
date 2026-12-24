@@ -2,7 +2,7 @@
 import argparse, base64, hashlib, io, json, re, shutil, struct, tarfile, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-MODES = ("native-auto", "native-fixed", "uart0-auto", "uart0-fixed")
+MODES = ("native", "uart0")
 WEB_TOOLS = "https://registry.npmjs.org/esp-web-tools/-/esp-web-tools-10.5.2.tgz"
 WEB_SHA512 = "i5qsHv1bnrb/9gmKEN7qIaDTMOMy6OctrgFVXStrU2s79erY2Z7IKydveNk0eDhQTarfwyR4eXspOUIF6kYawg=="
 
