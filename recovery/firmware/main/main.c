@@ -173,9 +173,14 @@ void app_main(void)
 {
     configure_target();
     size_t cap = 1792U * 1024U;
-    uint8_t *buf = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!buf) { cap = sizeof fallback; buf = fallback; }
-    if (!pump_init(&p, buf, cap)) abort();
+    /* ESP-IDF's ordinary heap allocation need not meet struct block's
+     * alignment on Xtensa. An unaligned PSRAM arena fails pump_init(). */
+    uint8_t *buf = heap_caps_aligned_alloc(_Alignof(struct block), cap,
+                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!pump_init(&p, buf, cap)) {
+        heap_caps_free(buf);
+        if (!pump_init(&p, fallback, sizeof fallback)) abort();
+    }
     lock = xSemaphoreCreateMutex();
     configASSERT(lock);
     uint8_t mac[6];

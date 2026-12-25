@@ -148,4 +148,13 @@ static void reconnect(void) {
     assert(p.decode_errors==1&&p.evicted==LZSS_BLOCK&&!sout&&!p.queued);
     puts("PASS corrupt compressed block detected and counted instead of emitting invalid bytes");
 }
-int main(void){codec();bridge();timing();reconnect();}
+static void storage_alignment(void) {
+    struct pump p;
+    assert(!pump_init(&p, NULL, CAP));
+    for (size_t i = 1; i < _Alignof(struct block); ++i)
+        assert(!pump_init(&p, memory + i, CAP - i));
+    assert(pump_init(&p, memory, CAP));
+    assert(pump_init(&p, memory, 32768));
+    puts("PASS aligned arena and fallback; reject misaligned or null storage");
+}
+int main(void){storage_alignment();codec();bridge();timing();reconnect();}
