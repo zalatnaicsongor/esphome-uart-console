@@ -7,3 +7,12 @@ __pycache__/
 .venv/
 dist/
 node_modules/
+
+# Wired recovery local build/generated outputs
+recovery/firmware/build/
+recovery/firmware/managed_components/
+recovery/firmware/sdkconfig
+recovery/firmware/sdkconfig.old
+recovery/firmware/pump_test
+recovery/windows/uart-relay.exe
+recovery/windows/uart-relay.exe.sha256

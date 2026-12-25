@@ -10,6 +10,15 @@ it is an ordinary TCP client of the same server. No Home Assistant needed.
 **[Install and configure over USB](https://zalatnaicsongor.github.io/esphome-uart-console/)**
 · [Builds and downloadable artifacts](https://github.com/zalatnaicsongor/esphome-uart-console/actions/workflows/build.yml)
 
+## Independent wired recovery (USB-only branch)
+
+**[USB recovery firmware + Windows host relay](recovery/README.md)** uses the
+same T-QT Pro but with USB-C connected to the wired physical Windows host.
+It does not rely on the target AP's Wi-Fi. Both capture buffers are RAM-only;
+access uses the dedicated constrained host console, not a public raw serial
+socket. The wired firmware has its own build artifacts and is not the Wi-Fi
+image offered by the original installer below.
+
 ## LilyGO T-QT Pro S3FN4R2
 
 **[Install the T-QT Pro firmware over USB-C](https://zalatnaicsongor.github.io/esphome-uart-console/?profile=t-qt-pro-n4r2)**. Select the **S3FN4R2 (4 MB flash, 2 MB quad PSRAM)**, not the N8 variant. Flash the board and provision Wi-Fi over its native USB-C port. Disconnect the target while flashing. If the Mac does not see a serial port, hold the **left BOOT/IO0** button while plugging in USB, then release. After flashing, reset normally.

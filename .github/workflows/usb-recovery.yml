@@ -1,0 +1,109 @@
+name: Wired USB recovery
+
+on:
+  push:
+    branches: [usb-recovery]
+    paths:
+      - recovery/**
+      - .github/workflows/usb-recovery.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wired-usb-recovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    if: github.ref == 'refs/heads/usb-recovery'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test production bridge logic on host
+        working-directory: recovery/firmware
+        run: |
+          cc -std=c17 -Wall -Wextra -Werror -pedantic -I main main/pump.c tests/pump_test.c -o "$RUNNER_TEMP/pump_test"
+          "$RUNNER_TEMP/pump_test" | tee "$RUNNER_TEMP/firmware-tests.txt"
+      - name: Install ESP-IDF 6.1.1 at exact commit
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 --branch v6.1.1 --recursive --shallow-submodules --jobs 4 https://github.com/espressif/esp-idf.git "$RUNNER_TEMP/esp-idf"
+          test "$(git -C "$RUNNER_TEMP/esp-idf" rev-parse HEAD)" = 051e4c4eb20346e043cdd47bc388fde75ff8af63
+          test -z "$(git -C "$RUNNER_TEMP/esp-idf" status --porcelain --untracked-files=no)"
+          "$RUNNER_TEMP/esp-idf/install.sh" esp32s3
+      - name: Build, merge and validate firmware
+        shell: bash
+        working-directory: recovery/firmware
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/esp-idf/export.sh"
+          idf.py build
+          git diff --exit-code -- dependencies.lock
+          package="$RUNNER_TEMP/usb-recovery-firmware"
+          mkdir -p "$package/dist"
+          cp README.md CMakeLists.txt sdkconfig.defaults dependencies.lock "$package/"
+          cp -r main tests tools "$package/"
+          image="$package/dist/T-QT-Pro-S3FN4R2-USB-UART-v1.0.0.bin"
+          (cd build && python -m esptool --chip esp32s3 merge-bin -o "$image" @flash_args)
+          python -m esptool --chip esp32s3 image-info build/recovery_uart.bin > "$package/dist/app-image-info.txt"
+          python -m esptool --chip esp32s3 image-info build/bootloader/bootloader.bin > "$package/dist/bootloader-image-info.txt"
+          python tools/verify_image.py build "$image" > "$package/dist/VERIFY.txt"
+          cat "$RUNNER_TEMP/firmware-tests.txt" >> "$package/dist/VERIFY.txt"
+          echo "No physical MCU, USB/COM or AP tested in CI." >> "$package/dist/VERIFY.txt"
+          (cd "$package/dist" && sha256sum *.bin > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: usb-recovery-firmware
+          path: ${{ runner.temp }}/usb-recovery-firmware/
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-x64:
+    if: github.ref == 'refs/heads/usb-recovery'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: recovery/windows
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: recovery/windows/go.sum
+          check-latest: false
+      - name: Race-test native stream logic and vet Win32 implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          go mod verify
+          go test -mod=readonly -race -v ./... | tee "$RUNNER_TEMP/windows-tests.txt"
+          GOOS=windows GOARCH=amd64 go vet -mod=readonly ./...
+          python3 -m unittest -v test_drain test_terminal 2>&1 | tee "$RUNNER_TEMP/drain-test.txt"
+      - name: Cross-build and package RAM-only service
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/usb-recovery-windows-x64"
+          mkdir -p "$package"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$package/uart-relay.exe" .
+          file "$package/uart-relay.exe" | grep -q 'PE32+ executable'
+          go version -m "$package/uart-relay.exe"
+          cp README.md go.mod go.sum *.go install.ps1 uninstall.ps1 terminal.py drain.py test_terminal.py test_drain.py "$package/"
+          cp -r LICENSES "$package/"
+          cp "$RUNNER_TEMP/windows-tests.txt" "$package/tests.txt"
+          cp "$RUNNER_TEMP/drain-test.txt" "$package/drain-test.txt"
+          (cd "$package" && sha256sum uart-relay.exe > uart-relay.exe.sha256 && sha256sum --check uart-relay.exe.sha256)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: usb-recovery-windows-x64
+          path: ${{ runner.temp }}/usb-recovery-windows-x64/
+          if-no-files-found: error
+          retention-days: 14
