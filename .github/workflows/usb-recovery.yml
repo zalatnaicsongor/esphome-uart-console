@@ -27,8 +27,9 @@ jobs:
       - name: Test production bridge logic on host
         working-directory: recovery/firmware
         run: |
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -I main main/pump.c tests/pump_test.c -o "$RUNNER_TEMP/pump_test"
-          "$RUNNER_TEMP/pump_test" | tee "$RUNNER_TEMP/firmware-tests.txt"
+          set -euo pipefail
+          cc -std=c17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I main main/pump.c main/lzss.c tests/pump_test.c -o "$RUNNER_TEMP/pump_test"
+          ASAN_OPTIONS=detect_leaks=0 "$RUNNER_TEMP/pump_test" | tee "$RUNNER_TEMP/firmware-tests.txt"
       - name: Install ESP-IDF 6.1.1 at exact commit
         run: |
           set -euo pipefail
@@ -48,7 +49,7 @@ jobs:
           mkdir -p "$package/dist"
           cp README.md CMakeLists.txt sdkconfig.defaults dependencies.lock "$package/"
           cp -r main tests tools "$package/"
-          image="$package/dist/T-QT-Pro-S3FN4R2-USB-UART-v1.0.0.bin"
+          image="$package/dist/T-QT-Pro-S3FN4R2-USB-UART-v1.1.0.bin"
           (cd build && python -m esptool --chip esp32s3 merge-bin -o "$image" @flash_args)
           python -m esptool --chip esp32s3 image-info build/recovery_uart.bin > "$package/dist/app-image-info.txt"
           python -m esptool --chip esp32s3 image-info build/bootloader/bootloader.bin > "$package/dist/bootloader-image-info.txt"

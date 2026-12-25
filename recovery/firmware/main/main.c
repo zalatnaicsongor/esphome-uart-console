@@ -1,7 +1,9 @@
 /* USB-OTG CDC, NOT ESP's USB Serial/JTAG console. The target is on UART1. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <inttypes.h>
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "driver/uart.h"
 #include "esp_check.h"
 #include "esp_mac.h"
@@ -18,7 +20,7 @@ static SemaphoreHandle_t lock;
 static struct pump p;
 static QueueHandle_t uart_events;
 static uint32_t fifo_overruns, rx_pressure, framing, parity;
-static uint8_t fallback[32768];
+static _Alignas(max_align_t) uint8_t fallback[32768];
 static char serial_number[20];
 static const char *strings[] = {
     (const char[]){0x09, 0x04}, "Personal Lab", "W1700K Recovery UART",
@@ -98,25 +100,74 @@ static void monitor_uart(void)
         }
     }
 }
-static void diagnostics(void)
+static bool diag_send(const char *line, int len, size_t cap)
 {
-    static TickType_t last;
-    if (!tud_cdc_n_connected(1)) return;
-    tud_cdc_n_read_flush(1); /* Diagnostic interface is read-only. */
-    TickType_t now = xTaskGetTickCount();
-    if (now - last < pdMS_TO_TICKS(1000)) return;
-    last = now;
-    char line[272];
-    int len = snprintf(line, sizeof line,
-        "capacity=%u queued=%u captured=%" PRIu64 " evicted=%" PRIu64
-        " usb_submitted=%" PRIu64 " fifo_overruns=%" PRIu32
-        " rx_pressure=%" PRIu32 " frame_errors=%" PRIu32 " parity_errors=%" PRIu32 "\r\n",
-        (unsigned)p.cap, (unsigned)p.used, p.captured, p.evicted, p.submitted,
-        fifo_overruns, rx_pressure, framing, parity);
-    if (len > 0 && len < sizeof line && tud_cdc_n_write_available(1) >= (unsigned)len) {
-        tud_cdc_n_write(1, line, len);
-        tud_cdc_n_write_flush(1);
+    if (len <= 0 || (size_t)len >= cap || tud_cdc_n_write_available(1) < (unsigned)len)
+        return false;
+    tud_cdc_n_write(1, line, len);
+    tud_cdc_n_write_flush(1);
+    return true;
+}
+static void diagnostics(uint64_t now_ms)
+{
+    static uint64_t last_status, last_index, cursor, end;
+    static enum { INDEX_IDLE, INDEX_START, INDEX_ROWS } index_state;
+    if (!tud_cdc_n_connected(1)) {
+        index_state = INDEX_IDLE;
+        return;
     }
+    /* Diagnostic commands cannot reach the target UART. 'i' enumerates
+     * sealed chunk metadata only; no copy of the archive or payload. */
+    uint8_t cmd[16];
+    size_t n = tud_cdc_n_read(1, cmd, sizeof cmd);
+    for (size_t i = 0; i < n; ++i) {
+        if (cmd[i] == 'i' || cmd[i] == 'I') {
+            cursor = p.first_seq;
+            end = p.first_seq + p.count;
+            index_state = INDEX_START;
+        }
+    }
+    char line[480];
+    if (now_ms - last_status >= 1000) {
+        int len = snprintf(line, sizeof line,
+            "capacity=%u arena=%u records=%u blocks=%u stored=%u pending=%u queued=%u "
+            "captured=%" PRIu64 " evicted=%" PRIu64 " usb_submitted=%" PRIu64
+            " oldest_ms=%" PRIu64 " newest_ms=%" PRIu64
+            " decode_errors=%" PRIu64 " fifo_overruns=%" PRIu32
+            " rx_pressure=%" PRIu32 " frame_errors=%" PRIu32 " parity_errors=%" PRIu32 "\r\n",
+            (unsigned)p.cap, (unsigned)p.arena_cap, (unsigned)p.index_cap,
+            (unsigned)p.count, (unsigned)p.stored, (unsigned)(p.pending_end - p.pending_pos),
+            (unsigned)p.queued, p.captured, p.evicted, p.submitted,
+            pump_oldest_ms(&p), pump_newest_ms(&p), p.decode_errors,
+            fifo_overruns, rx_pressure, framing, parity);
+        if (diag_send(line, len, sizeof line)) last_status = now_ms;
+        return;
+    }
+    /* At most one metadata row every 10 ms; never interfere with console
+     * output or allocate a snapshot. Evicted/drained rows are reported. */
+    if (index_state == INDEX_IDLE || now_ms - last_index < 10) return;
+    int len;
+    if (index_state == INDEX_START) {
+        len = snprintf(line, sizeof line, "index_begin first=%" PRIu64 " end=%" PRIu64 "\r\n", cursor, end);
+        if (diag_send(line, len, sizeof line)) index_state = INDEX_ROWS;
+    } else if (cursor >= end) {
+        len = snprintf(line, sizeof line, "index_end\r\n");
+        if (diag_send(line, len, sizeof line)) index_state = INDEX_IDLE;
+    } else if (cursor < p.first_seq) {
+        uint64_t gap_end = p.first_seq < end ? p.first_seq : end;
+        len = snprintf(line, sizeof line, "index_gap from=%" PRIu64 " to=%" PRIu64 "\r\n", cursor, gap_end);
+        if (diag_send(line, len, sizeof line)) cursor = gap_end;
+    } else {
+        const struct block *b = pump_block(&p, cursor);
+        if (!b) { index_state = INDEX_IDLE; return; }
+        len = snprintf(line, sizeof line,
+            "block=%" PRIu64 " first_ms=%" PRIu64 " last_ms=%" PRIu64
+            " logical=%u stored=%u sent=%u\r\n",
+            cursor, b->first_ms, b->last_ms, (unsigned)b->logical,
+            (unsigned)b->stored, (unsigned)b->sent);
+        if (diag_send(line, len, sizeof line)) ++cursor;
+    }
+    last_index = now_ms;
 }
 void app_main(void)
 {
@@ -124,7 +175,7 @@ void app_main(void)
     size_t cap = 1792U * 1024U;
     uint8_t *buf = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!buf) { cap = sizeof fallback; buf = fallback; }
-    pump_init(&p, buf, cap);
+    if (!pump_init(&p, buf, cap)) abort();
     lock = xSemaphoreCreateMutex();
     configASSERT(lock);
     uint8_t mac[6];
@@ -150,10 +201,11 @@ void app_main(void)
         bool active = p.active;
         p.active = active && tud_cdc_n_connected(CDC);
         monitor_uart();
-        pump_step(&p, &io);
+        uint64_t now_ms = (uint64_t)esp_timer_get_time() / 1000u;
+        pump_step(&p, &io, now_ms);
         if (p.active) tud_cdc_n_write_flush(CDC);
         p.active = active;
-        diagnostics();
+        diagnostics(now_ms);
         xSemaphoreGive(lock);
         vTaskDelay(1);
     }

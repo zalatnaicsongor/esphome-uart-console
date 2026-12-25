@@ -12,12 +12,13 @@ it is an ordinary TCP client of the same server. No Home Assistant needed.
 
 ## Independent wired recovery (USB-only branch)
 
-**[USB recovery firmware + Windows host relay](recovery/README.md)** uses the
+**[USB recovery firmware + USB/IP setup](recovery/README.md)** uses the
 same T-QT Pro but with USB-C connected to the wired physical Windows host.
-It does not rely on the target AP's Wi-Fi. Both capture buffers are RAM-only;
-access uses the dedicated constrained host console, not a public raw serial
-socket. The wired firmware has its own build artifacts and is not the Wi-Fi
-image offered by the original installer below.
+It does not rely on the target AP's Wi-Fi. The ESP retains a bounded
+compressed RAM backlog with uptime timestamps. Use usbipd-win on the physical
+Windows host and the independently wired Linux/OpenWrt USB/IP client; the
+previous Windows service remains optional. Never expose USB/IP publicly.
+The wired firmware has its own build artifacts and is not the Wi-Fi image offered by the original installer below.
 
 ## LilyGO T-QT Pro S3FN4R2
 
